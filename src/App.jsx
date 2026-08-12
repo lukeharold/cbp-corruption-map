@@ -5,19 +5,35 @@ import "./App.css";
 
 const SOURCE_NOTE = "Source: Federal court records (PACER/CourtListener), Department of Justice and U.S. Attorney's Office press releases, and news reporting. Cases reflect publicly available charging documents, plea agreements, and sentencing records. Defendants in pending cases are presumed innocent until proven guilty.";
 
-const createPinIcon = (color, isSelected) => {
+const createPinIcon = (color, count, isSelected) => {
   const w = isSelected ? 32 : 25;
   const h = isSelected ? 44 : 34;
+  const badge = count > 1
+    ? `<div style="position:absolute;top:-4px;right:-4px;background:#111;color:#fff;border:1.5px solid #fff;border-radius:50%;width:16px;height:16px;font-size:9px;line-height:16px;text-align:center;font-family:monospace;font-weight:700;">${count}</div>`
+    : "";
   return L.divIcon({
     className: "case-pin",
-    html: `<svg width="${w}" height="${h}" viewBox="0 0 24 32" xmlns="http://www.w3.org/2000/svg">
-      <path d="M12 0C5.4 0 0 5.4 0 12c0 8.5 12 20 12 20s12-11.5 12-20C24 5.4 18.6 0 12 0z" fill="${color}" stroke="#111" stroke-width="1.5"/>
-      <circle cx="12" cy="12" r="4.5" fill="#fff"/>
-    </svg>`,
+    html: `<div style="position:relative;width:${w}px;height:${h}px;">
+      <svg width="${w}" height="${h}" viewBox="0 0 24 32" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 0C5.4 0 0 5.4 0 12c0 8.5 12 20 12 20s12-11.5 12-20C24 5.4 18.6 0 12 0z" fill="${color}" stroke="#111" stroke-width="1.5"/>
+        <circle cx="12" cy="12" r="4.5" fill="#fff"/>
+      </svg>
+      ${badge}
+    </div>`,
     iconSize: [w, h],
     iconAnchor: [w / 2, h],
     popupAnchor: [0, -h + 6],
   });
+};
+
+const groupByLocation = (items) => {
+  const groups = new Map();
+  items.filter(i => i.lat && i.lng).forEach(item => {
+    const key = `${item.lat},${item.lng}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  });
+  return Array.from(groups.entries()).map(([key, cases]) => ({ key, cases }));
 };
 
 const STATE_ABBR = { California: "CA", Texas: "TX", Arizona: "AZ" };
@@ -31,7 +47,7 @@ const bucketStatus = (status) => {
 
 const STATUS_COLORS = {
   Convicted: "#c0392b",
-  Pending: "#b7400a",
+  Pending: "#1a7a4c",
 };
 
 const StatusBadge = ({ status }) => {
@@ -57,6 +73,44 @@ const FlyToSelected = ({ selected }) => {
   return null;
 };
 
+const PinPopup = ({ cases }) => {
+  const [idx, setIdx] = useState(0);
+  const item = cases[idx];
+  const hasMultiple = cases.length > 1;
+  const prev = () => setIdx((idx - 1 + cases.length) % cases.length);
+  const next = () => setIdx((idx + 1) % cases.length);
+  return (
+    <div style={{ fontFamily: "monospace" }}>
+      {hasMultiple && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+          <button onClick={prev} aria-label="Previous case" style={{ background: "none", border: "1px solid #ddd", cursor: "pointer", fontSize: 13, lineHeight: 1, padding: "3px 9px", color: "#444" }}>‹</button>
+          <span style={{ fontSize: 10, color: "#999", letterSpacing: "0.06em" }}>{idx + 1} of {cases.length} at this location</span>
+          <button onClick={next} aria-label="Next case" style={{ background: "none", border: "1px solid #ddd", cursor: "pointer", fontSize: 13, lineHeight: 1, padding: "3px 9px", color: "#444" }}>›</button>
+        </div>
+      )}
+      <div style={{ marginBottom: 6 }}>
+        <StatusBadge status={item.caseStatus} />
+        <StateBadge state={item.state} />
+      </div>
+      <div style={{ fontFamily: "'Georgia', serif", fontSize: 15, color: "#111", marginBottom: 4 }}>{item.defendant}</div>
+      <div style={{ fontSize: 11, color: "#666", marginBottom: 8 }}>{item.court}</div>
+      <div style={{ fontFamily: "'Georgia', serif", fontSize: 12.5, color: "#222", lineHeight: 1.5, marginBottom: 8 }}>{item.narrative}</div>
+      <div style={{ fontSize: 11, color: "#444", marginBottom: 2 }}>Charges filed: {item.chargesFiled}</div>
+      <div style={{ fontSize: 11, color: "#444", marginBottom: 2 }}>Case type: {item.caseType}</div>
+      <div style={{ fontSize: 11, color: "#444", marginBottom: 2 }}>Case no.: {item.caseNo}</div>
+      {item.sentence && item.sentence !== "n/a" && <div style={{ fontSize: 11, color: "#444", marginBottom: 2 }}>Sentence: {item.sentence}</div>}
+      {item.source && (
+        <div style={{ marginTop: 8 }}>
+          <a href={item.source} target="_blank" rel="noreferrer" style={{ fontSize: 11, color: "#111" }}>View Source Document ↗</a>
+        </div>
+      )}
+      <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid #eee", fontSize: 9, color: "#999", lineHeight: 1.5 }}>
+        {SOURCE_NOTE}
+      </div>
+    </div>
+  );
+};
+
 const CaseMap = ({ items, selected, onSelect }) => (
   <div className="map-wrap">
     <MapContainer center={[31.8, -110.5]} zoom={5} scrollWheelZoom={true}>
@@ -65,38 +119,23 @@ const CaseMap = ({ items, selected, onSelect }) => (
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <FlyToSelected selected={selected} />
-      {items.filter(i => i.lat && i.lng).map(item => (
-        <Marker
-          key={item.id}
-          position={[item.lat, item.lng]}
-          icon={createPinIcon(STATUS_COLORS[bucketStatus(item.caseStatus)], selected?.id === item.id)}
-          eventHandlers={{ click: () => onSelect(item) }}
-        >
-          <Popup minWidth={260} maxWidth={300}>
-            <div style={{ fontFamily: "monospace" }}>
-              <div style={{ marginBottom: 6 }}>
-                <StatusBadge status={item.caseStatus} />
-                <StateBadge state={item.state} />
-              </div>
-              <div style={{ fontFamily: "'Georgia', serif", fontSize: 15, color: "#111", marginBottom: 4 }}>{item.defendant}</div>
-              <div style={{ fontSize: 11, color: "#666", marginBottom: 8 }}>{item.court}</div>
-              <div style={{ fontFamily: "'Georgia', serif", fontSize: 12.5, color: "#222", lineHeight: 1.5, marginBottom: 8 }}>{item.narrative}</div>
-              <div style={{ fontSize: 11, color: "#444", marginBottom: 2 }}>Charges filed: {item.chargesFiled}</div>
-              <div style={{ fontSize: 11, color: "#444", marginBottom: 2 }}>Case type: {item.caseType}</div>
-              <div style={{ fontSize: 11, color: "#444", marginBottom: 2 }}>Case no.: {item.caseNo}</div>
-              {item.sentence && item.sentence !== "n/a" && <div style={{ fontSize: 11, color: "#444", marginBottom: 2 }}>Sentence: {item.sentence}</div>}
-              {item.source && (
-                <div style={{ marginTop: 8 }}>
-                  <a href={item.source} target="_blank" rel="noreferrer" style={{ fontSize: 11, color: "#111" }}>View Source Document ↗</a>
-                </div>
-              )}
-              <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px solid #eee", fontSize: 9, color: "#999", lineHeight: 1.5 }}>
-                {SOURCE_NOTE}
-              </div>
-            </div>
-          </Popup>
-        </Marker>
-      ))}
+      {groupByLocation(items).map(({ key, cases }) => {
+        const primary = cases[0];
+        const isSelected = cases.some(c => c.id === selected?.id);
+        const groupBucket = cases.some(c => bucketStatus(c.caseStatus) === "Pending") ? "Pending" : "Convicted";
+        return (
+          <Marker
+            key={key}
+            position={[primary.lat, primary.lng]}
+            icon={createPinIcon(STATUS_COLORS[groupBucket], cases.length, isSelected)}
+            eventHandlers={{ click: () => onSelect(primary) }}
+          >
+            <Popup minWidth={260} maxWidth={300}>
+              <PinPopup cases={cases} />
+            </Popup>
+          </Marker>
+        );
+      })}
     </MapContainer>
   </div>
 );
