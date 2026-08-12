@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
 import L from "leaflet";
 import "./App.css";
 
@@ -70,16 +70,6 @@ const StateBadge = ({ state }) => (
   <span style={{ fontFamily: SANS, fontSize: 11, color: "#8A8F98", letterSpacing: "0.02em" }}>{STATE_ABBR[state] || state}</span>
 );
 
-const FlyToSelected = ({ selected }) => {
-  const map = useMap();
-  useEffect(() => {
-    if (selected && selected.lat && selected.lng) {
-      map.flyTo([selected.lat, selected.lng], 11, { duration: 0.6 });
-    }
-  }, [selected, map]);
-  return null;
-};
-
 const PinPopup = ({ cases }) => {
   const [idx, setIdx] = useState(0);
   const item = cases[idx];
@@ -125,7 +115,6 @@ const CaseMap = ({ items, selected, onSelect }) => (
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      <FlyToSelected selected={selected} />
       {groupByLocation(items).map(({ key, cases }) => {
         const primary = cases[0];
         const isSelected = cases.some(c => c.id === selected?.id);
@@ -137,7 +126,7 @@ const CaseMap = ({ items, selected, onSelect }) => (
             icon={createPinIcon(STATUS_COLORS[groupBucket], cases.length, isSelected)}
             eventHandlers={{ click: () => onSelect(primary) }}
           >
-            <Popup minWidth={260} maxWidth={300}>
+            <Popup minWidth={260} maxWidth={300} maxHeight={320} autoPanPadding={[24, 24]}>
               <PinPopup cases={cases} />
             </Popup>
           </Marker>
